@@ -45,8 +45,6 @@ func decodeStreamtypedLength(body []byte, pos int) (int, int, bool) {
 		width = 2
 	case 0x82:
 		width = 4
-	case 0x83:
-		width = 8
 	default:
 		return 0, pos, false
 	}

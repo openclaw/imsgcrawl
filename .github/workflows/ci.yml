@@ -33,9 +33,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
           # Retain race build outputs independently of vulnerability scans.
           cache-dependency-path: |
@@ -45,7 +45,7 @@ jobs:
       - name: Verify preferred toolchain and source floor
         run: |
           go version
-          test "$(go env GOVERSION)" = "go1.27.4"
+          test "$(go env GOVERSION)" = "go1.27.5"
           test "$(go list -m -f '{{.GoVersion}}')" = "1.27.0"
 
       - name: Verify module cache
@@ -65,8 +65,8 @@ jobs:
       - name: Deadcode
         run: |
           output_file=$(mktemp)
-          go run golang.org/x/tools/cmd/deadcode@v0.50.0 ./... > "$output_file"
-          go run golang.org/x/tools/cmd/deadcode@v0.50.0 -test ./... >> "$output_file"
+          go run golang.org/x/tools/cmd/deadcode@v0.54.0 ./... > "$output_file"
+          go run golang.org/x/tools/cmd/deadcode@v0.54.0 -test ./... >> "$output_file"
           if [ -s "$output_file" ]; then
             cat "$output_file"
             exit 1
@@ -121,9 +121,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup preferred Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Verify structured scan evaluator
@@ -132,7 +132,7 @@ jobs:
       - name: Stage public modules, scanner and frozen advisories
         run: |
           go version
-          test "$(go env GOVERSION)" = "go1.27.4"
+          test "$(go env GOVERSION)" = "go1.27.5"
           go mod download
           scanner_version=$(python3 .github/scripts/vulncheck.py scanner-version)
           GOBIN="$RUNNER_TEMP/vulntools" go install "golang.org/x/vuln/cmd/govulncheck@$scanner_version"
@@ -141,11 +141,11 @@ jobs:
       - name: Scan preferred native configuration
         id: preferred
         continue-on-error: true
-        run: python3 .github/scripts/vulncheck.py scan "$RUNNER_TEMP/vulndb" "$RUNNER_TEMP/vulntools/govulncheck" "$RUNNER_TEMP/vuln-preferred" go1.27.4 ${{ matrix.goos }}
+        run: python3 .github/scripts/vulncheck.py scan "$RUNNER_TEMP/vulndb" "$RUNNER_TEMP/vulntools/govulncheck" "$RUNNER_TEMP/vuln-preferred" go1.27.5 ${{ matrix.goos }}
 
       - name: Retain complete advisory evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.goos }}-vulnerability-evidence
           path: |
