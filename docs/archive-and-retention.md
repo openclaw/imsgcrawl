@@ -24,6 +24,8 @@ Per-part `ec` edit history and `rp` retractions distinguish partial changes from
 
 Attributed bodies preserve the complete encoded text, including leading NUL characters. Malformed UTF-8 or UTF-16 bodies are treated as unavailable rather than accepted with truncated or substituted text. UTF-16 must contain complete code units and paired surrogates. A merge retains previously archived text when an unedited body becomes unreadable; an undecodable known edit is omitted from current text and search until a readable current body is available.
 
+Typedstream string lengths accept inline integers and the 16-bit and 32-bit integer encodings. Floating-point markers are rejected as malformed lengths.
+
 ## Paths
 
 The defaults are:

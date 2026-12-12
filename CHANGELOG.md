@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject typedstream floating-point markers as message string lengths instead of misreading them as 64-bit integers. Thanks @ReagentX for the report (#73).
+- Refresh CrawlKit, SQLite, terminal-width and system dependencies, and use the patched Go 1.27.5 toolchain while retaining the Go 1.27.0 source minimum.
+
 ## 0.3.4 - 2026-12-05
 
 **Highlights:** Release binaries use Go 1.27.4 to address the GO-2026-6859 security advisory.

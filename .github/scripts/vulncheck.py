@@ -13,7 +13,7 @@ import subprocess
 import sys
 import urllib.request
 
-SCANNER_VERSION = "v1.8.0"
+SCANNER_VERSION = "v1.11.0"
 
 
 def json_stream(text):
