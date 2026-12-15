@@ -19,6 +19,15 @@ Product code is Go. Keep source-specific SQLite parsing in this repo. Use
 control metadata, status payloads, output conventions, SQLite helpers, and
 future archive/snapshot mechanics.
 
+Omit explanatory source comments by default. Use clear names and code to
+express intent. Test important invariants such as stable archive paths and
+message identity across syncs.
+
+When removing comments, preserve documentation, licenses, legal notices,
+shebangs and machine-readable directives, including compiler, build, lint,
+type and coverage annotations. Remove blank lines and trailing spaces left by
+the deleted comments.
+
 ## Privacy
 
 Messages data is private. Never commit or publish raw conversation contents,
