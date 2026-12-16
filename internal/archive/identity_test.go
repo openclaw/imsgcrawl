@@ -22,6 +22,21 @@ func TestMergeRejectsSourceIdentityRemapping(t *testing.T) {
 		{name: "chat rowid reused", mutate: func(data *messages.ArchiveData) { data.Chats[0].GUID = "different-chat" }},
 		{name: "handle rowid reused", mutate: func(data *messages.ArchiveData) { data.Handles[0].ID = "+15559999" }},
 		{name: "handle identity moved", mutate: func(data *messages.ArchiveData) { data.Handles[0].SourceRowID = 99 }},
+		{name: "handle moved to occupied rowid", mutate: func(data *messages.ArchiveData) {
+			data.Handles = []messages.Handle{{SourceRowID: 2, ID: "+15550001", Service: "iMessage"}}
+		}},
+		{name: "handle at old and new rowids", mutate: func(data *messages.ArchiveData) {
+			data.Handles = append(data.Handles, messages.Handle{SourceRowID: 99, ID: "+15550001", Service: "iMessage"})
+		}},
+		{name: "handle moved before another conflict", mutate: func(data *messages.ArchiveData) {
+			data.Handles = []messages.Handle{
+				{SourceRowID: 99, ID: "+15550001", Service: "iMessage"},
+				{SourceRowID: 2, ID: "+15559999", Service: "iMessage"},
+			}
+			data.Participants = data.Participants[1:]
+			data.ChatMessages = data.ChatMessages[1:]
+			data.Messages = data.Messages[1:]
+		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -40,6 +55,72 @@ func TestMergeRejectsSourceIdentityRemapping(t *testing.T) {
 			assertArchiveUnchanged(t, st, before)
 		})
 	}
+}
+
+func TestMergeFollowsRecreatedHandle(t *testing.T) {
+	ctx := context.Background()
+	st := openTestArchive(t, ctx)
+	defer func() { _ = st.Close() }()
+	now := time.Date(2026, 7, 18, 12, 0, 0, 0, time.UTC)
+	data := fixtureArchiveData()
+	data.Participants = append(data.Participants, messages.Participant{ChatRowID: 2, HandleRowID: 1})
+	if err := st.Import(ctx, data, now, false); err != nil {
+		t.Fatal(err)
+	}
+
+	incoming := fixtureArchiveData()
+	incoming.Handles = []messages.Handle{incoming.Handles[1], {SourceRowID: 99, ID: "+15550001", Service: "iMessage"}}
+	incoming.Chats = incoming.Chats[1:]
+	incoming.Participants = []messages.Participant{{ChatRowID: 2, HandleRowID: 2}, {ChatRowID: 2, HandleRowID: 99}}
+	incoming.ChatMessages = []messages.ChatMessage{{ChatRowID: 2, MessageRowID: 2}, {ChatRowID: 2, MessageRowID: 3}}
+	incoming.Messages = []messages.Message{incoming.Messages[1], {SourceRowID: 3, GUID: "message-three", HandleRowID: 99, Date: 30}}
+	incoming.DeletedMessages = []string{"message-one"}
+	for range 2 {
+		now = now.Add(time.Minute)
+		if err := st.Import(ctx, incoming, now, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	db := st.store.DB()
+	assertCount(t, db, "handles", 2)
+	assertCount(t, db, "chats", 2)
+	assertCount(t, db, "messages", 3)
+	assertCount(t, db, "chat_participants", 3)
+	assertCount(t, db, "message_events", 4)
+	assertTombstone(t, db, "messages", "guid", "message-one", deletionExplicitFeed)
+	for _, table := range []string{"chat_participants", "messages"} {
+		if got := scalar(t, db, "select count(*) from "+table+" where handle_rowid = 1"); got != 0 {
+			t.Fatalf("%s rows on old handle = %d", table, got)
+		}
+		if got := scalar(t, db, "select count(*) from "+table+" where handle_rowid = 99"); got != 2 {
+			t.Fatalf("%s rows on recreated handle = %d", table, got)
+		}
+	}
+}
+
+func TestMergeRejectsRecreatedHandleWithDuplicateArchiveRows(t *testing.T) {
+	ctx := context.Background()
+	st := openTestArchive(t, ctx)
+	defer func() { _ = st.Close() }()
+	now := time.Date(2026, 7, 18, 12, 0, 0, 0, time.UTC)
+	if err := st.Import(ctx, fixtureArchiveData(), now, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.store.DB().Exec(`insert into handles(source_rowid, handle, service)
+select 50, handle, service from handles where source_rowid = 1`); err != nil {
+		t.Fatal(err)
+	}
+	incoming := fixtureArchiveData()
+	incoming.Handles[0].SourceRowID = 99
+	incoming.Participants[0].HandleRowID = 99
+	incoming.Messages[0].HandleRowID = 99
+	before := archiveContents(t, st)
+	err := st.Import(ctx, incoming, now.Add(time.Minute), false)
+	if err == nil || !strings.Contains(err.Error(), "sync --restore") {
+		t.Fatalf("merge error = %v", err)
+	}
+	assertArchiveUnchanged(t, st, before)
 }
 
 func TestRestoreAllowsSourceIdentityRemapping(t *testing.T) {
