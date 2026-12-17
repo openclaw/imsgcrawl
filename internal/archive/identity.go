@@ -10,7 +10,7 @@ import (
 	"github.com/openclaw/imsgcrawl/internal/messages"
 )
 
-func validateMergeIdentities(ctx context.Context, tx *sql.Tx, data messages.ArchiveData) error {
+func reconcileMergeIdentities(ctx context.Context, tx *sql.Tx, data messages.ArchiveData) error {
 	for _, message := range data.Messages {
 		if err := validateStableRow(ctx, tx, "message", "messages", message.SourceRowID, "guid", message.GUID); err != nil {
 			return err
@@ -21,33 +21,62 @@ func validateMergeIdentities(ctx context.Context, tx *sql.Tx, data messages.Arch
 			return err
 		}
 	}
+	incomingHandleRowIDs := make(map[int64]bool, len(data.Handles))
+	for _, handle := range data.Handles {
+		incomingHandleRowIDs[handle.SourceRowID] = true
+	}
+	for _, participant := range data.Participants {
+		incomingHandleRowIDs[participant.HandleRowID] = true
+	}
+	for _, message := range data.Messages {
+		incomingHandleRowIDs[message.HandleRowID] = true
+	}
 	for _, handle := range data.Handles {
 		var existingID, existingService string
 		err := tx.QueryRowContext(ctx, `select handle, service from handles where source_rowid = ?`, handle.SourceRowID).Scan(&existingID, &existingService)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err == nil && (existingID != handle.ID || existingService != handle.Service) {
+		rowIDFree := errors.Is(err, sql.ErrNoRows)
+		if !rowIDFree && (existingID != handle.ID || existingService != handle.Service) {
 			return identityConflict("handle", handle.SourceRowID,
 				existingService+"/"+existingID, handle.Service+"/"+handle.ID)
 		}
 		if strings.TrimSpace(handle.ID) == "" {
 			continue
 		}
-		var existingRowID int64
-		err = tx.QueryRowContext(ctx, `select source_rowid from handles
-where service = ? and handle = ? and source_rowid > 0 and source_rowid <> ? limit 1`,
-			handle.Service, handle.ID, handle.SourceRowID).Scan(&existingRowID)
-		if errors.Is(err, sql.ErrNoRows) {
+		var matches, existingRowID int64
+		if err := tx.QueryRowContext(ctx, `select count(*), coalesce(min(source_rowid), 0) from handles
+where service = ? and handle = ? and source_rowid > 0 and source_rowid <> ?`,
+			handle.Service, handle.ID, handle.SourceRowID).Scan(&matches, &existingRowID); err != nil {
+			return err
+		}
+		if matches == 0 {
 			continue
 		}
-		if err != nil {
-			return err
+		if matches == 1 && rowIDFree && !incomingHandleRowIDs[existingRowID] {
+			if err := moveHandle(ctx, tx, existingRowID, handle.SourceRowID); err != nil {
+				return err
+			}
+			continue
 		}
 		return fmt.Errorf("source handle %q also exists at rowid %d instead of only rowid %d; run imsgcrawl sync --restore to replace the archive",
 			handle.Service+"/"+handle.ID, existingRowID, handle.SourceRowID)
 	}
 	return validateIncomingIdentities(data)
+}
+
+func moveHandle(ctx context.Context, tx *sql.Tx, fromRowID, toRowID int64) error {
+	for _, statement := range []string{
+		`update handles set source_rowid = ? where source_rowid = ?`,
+		`update chat_participants set handle_rowid = ? where handle_rowid = ?`,
+		`update messages set handle_rowid = ? where handle_rowid = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, toRowID, fromRowID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func validateStableRow(ctx context.Context, tx *sql.Tx, entity, table string, sourceRowID int64, key, stableID string) error {
