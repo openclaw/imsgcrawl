@@ -10,18 +10,12 @@ select
   coalesce(m.text, ''),
   m.has_attachments,
   coalesce(c.display_name, ''),
-  coalesce(pc.participants, 0)
+  (select count(*) from chat_participants where chat_rowid = ?1 and deleted_at is null)
 from chat_messages cm
 join messages m on m.source_rowid = cm.message_rowid
 left join handles h on h.source_rowid = m.handle_rowid and h.deleted_at is null
 left join chats c on c.source_rowid = cm.chat_rowid and c.deleted_at is null
-left join (
-  select chat_rowid, count(distinct handle_rowid) as participants
-  from chat_participants
-  where deleted_at is null
-  group by chat_rowid
-) pc on pc.chat_rowid = cm.chat_rowid
-where cm.chat_rowid = ?
+where cm.chat_rowid = ?1
   and cm.deleted_at is null
   and m.deleted_at is null
 order by m.date {{ORDER}}, m.source_rowid {{ORDER}}
