@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/openclaw/crawlkit/control"
-	"github.com/openclaw/crawlkit/store"
 )
 
 type StatusReport struct {
@@ -28,25 +27,20 @@ type StatusReport struct {
 }
 
 func Status(ctx context.Context, path string) (StatusReport, error) {
-	snap, err := SnapshotPathContext(ctx, path)
+	snap, err := openSnapshot(ctx, path)
 	if err != nil {
 		return StatusReport{}, err
 	}
-	defer func() { _ = snap.Close() }()
-	st, err := openSnapshot(ctx, snap.Path)
-	if err != nil {
-		return StatusReport{}, err
-	}
-	defer func() { _ = st.Close() }()
-	db := st.DB()
+	defer snap.close()
+	db := snap.store.DB()
 	report := StatusReport{
 		SchemaVersion: control.SchemaVersion,
 		AppID:         "imsgcrawl",
 		State:         "ok",
 		Summary:       "Messages database is readable.",
-		DatabasePath:  snap.SourcePath,
+		DatabasePath:  snap.sourcePath,
 	}
-	report.DatabaseBytes = fileSize(snap.SourcePath)
+	report.DatabaseBytes = fileSize(snap.sourcePath)
 	report.Handles, err = countTable(ctx, db, "handle")
 	if err != nil {
 		return StatusReport{}, err
@@ -72,18 +66,6 @@ func Status(ctx context.Context, path string) (StatusReport, error) {
 		control.NewCount("other_handles", "Other handles", report.OtherHandles),
 	}
 	return report, nil
-}
-
-func openSnapshot(ctx context.Context, path string) (*store.Store, error) {
-	st, err := store.OpenReadOnly(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	if err := requireTables(ctx, st.DB(), "handle", "chat", "chat_handle_join", "message"); err != nil {
-		_ = st.Close()
-		return nil, err
-	}
-	return st, nil
 }
 
 func requireTables(ctx context.Context, db *sql.DB, tables ...string) error {
@@ -122,7 +104,7 @@ func handleKindCounts(ctx context.Context, db *sql.DB) (phones, emails, other in
 		switch {
 		case strings.Contains(id, "@"):
 			emails++
-		case LooksPhoneLike(id):
+		case looksPhoneLike(id):
 			phones++
 		default:
 			other++

@@ -124,9 +124,12 @@ func TestArchiveCommandsSyncReadAndSearch(t *testing.T) {
 				t.Fatalf("chats json = %s err=%v", output, err)
 			}
 			want := chatListJSON{
-				SchemaVersion: control.SchemaVersion, AppID: "imsgcrawl", Command: "chats",
-				Returned: tc.returned, Total: int64(len(wantChats)), Limit: tc.limit,
-				Complete: tc.returned == len(wantChats), Items: wantChats[:tc.returned],
+				listJSONHeader: listJSONHeader{
+					SchemaVersion: control.SchemaVersion, AppID: "imsgcrawl", Command: "chats",
+					Returned: tc.returned, Total: int64(len(wantChats)), Limit: tc.limit,
+					Complete: tc.returned == len(wantChats),
+				},
+				Items: wantChats[:tc.returned],
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("chats = %#v, want %#v", got, want)
@@ -259,6 +262,26 @@ func TestStatusArchiveStates(t *testing.T) {
 	}
 	if corrupt.State != "archive_error" || len(corrupt.Warnings) == 0 {
 		t.Fatalf("corrupt archive status = %#v", corrupt)
+	}
+
+	archivePath := filepath.Join(dir, "synced.db")
+	runOK(t, "--db", dbPath, "--archive", archivePath, "sync")
+	if err := os.Remove(dbPath); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ path, state string }{
+		{archivePath, "source_error"},
+		{corruptPath, "error"},
+		{filepath.Join(dir, "missing.db"), "error"},
+	} {
+		var got statusOutput
+		output := runOK(t, "--db", dbPath, "--archive", test.path, "--json", "status")
+		if err := json.Unmarshal([]byte(output), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.State != test.state || got.Source != nil || len(got.Errors) != 1 || (got.Archive != nil) != (test.path == archivePath) {
+			t.Fatalf("status with missing source = %+v", got)
+		}
 	}
 }
 

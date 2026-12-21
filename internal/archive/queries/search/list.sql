@@ -17,7 +17,6 @@ select
   m.has_attachments,
   coalesce(m.text, ''),
   coalesce(c.display_name, ''),
-  coalesce(pc.participants, 0),
   snippet(messages_fts, 1, '[', ']', '...', 12)
 from messages_fts
 join messages m on m.source_rowid = messages_fts.source_rowid
@@ -37,4 +36,3 @@ where messages_fts match ?
     or (cm.message_rowid is not null and (c.source_rowid is null or c.deleted_at is null))
   )
 order by rank, cm.chat_rowid
-{{LIMIT}}

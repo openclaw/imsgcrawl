@@ -1,8 +1,9 @@
 package archive
 
 import (
+	"context"
+	"database/sql"
 	_ "embed"
-	"strings"
 )
 
 //go:embed queries/chats/summary.sql
@@ -47,15 +48,10 @@ var insertMessagesSQL string
 //go:embed queries/sync/upsert_sync_state.sql
 var upsertSyncStateSQL string
 
-func chatSummaryQuery(where string) string {
-	return strings.Replace(chatSummarySQL, "{{WHERE}}", where, 1)
-}
-
-func messagesQuery(order, limitClause string) string {
-	query := strings.ReplaceAll(messagesListSQL, "{{ORDER}}", order)
-	return strings.Replace(query, "{{LIMIT}}", limitClause, 1)
-}
-
-func searchQuery(limitClause string) string {
-	return strings.Replace(searchListSQL, "{{LIMIT}}", limitClause, 1)
+func (s *Store) queryList(ctx context.Context, query string, limit int, args ...any) (*sql.Rows, error) {
+	if limit > 0 {
+		query += "\nlimit ?"
+		args = append(args, limit)
+	}
+	return s.store.DB().QueryContext(ctx, query, args...)
 }

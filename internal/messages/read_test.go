@@ -13,7 +13,7 @@ func TestNormalizePhoneMatchesClawdexShape(t *testing.T) {
 		{"0043 664 104 2436", "436641042436"},
 		{"opaque", ""},
 	} {
-		if got := NormalizePhone(tc.in); got != tc.want {
+		if got := normalizePhone(tc.in); got != tc.want {
 			t.Fatalf("NormalizePhone(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -30,7 +30,7 @@ func TestLooksPhoneLikeAllowsShortCodesButRejectsOpaqueIDs(t *testing.T) {
 		{"person@example.test", false},
 		{"opaque", false},
 	} {
-		if got := LooksPhoneLike(tc.in); got != tc.want {
+		if got := looksPhoneLike(tc.in); got != tc.want {
 			t.Fatalf("LooksPhoneLike(%q) = %v, want %v", tc.in, got, tc.want)
 		}
 	}

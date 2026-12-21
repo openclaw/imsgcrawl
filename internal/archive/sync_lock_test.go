@@ -92,158 +92,95 @@ func TestSyncWaitsForLockBeforeArchiveInspection(t *testing.T) {
 }
 
 func TestSyncSerializesExtractionThroughImport(t *testing.T) {
+	for _, kind := range []string{"same path", "dangling symlink", "trailing space first", "trailing space second"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			root := t.TempDir()
+			path := filepath.Join(root, "archive.db")
+			source := filepath.Join(root, "source.db")
+			first, second := path, path
+			switch kind {
+			case "dangling symlink":
+				first = filepath.Join(root, "alias.db")
+				if err := os.Symlink(filepath.Base(path), first); err != nil {
+					t.Fatal(err)
+				}
+			case "trailing space first":
+				first += " "
+			case "trailing space second":
+				second += " "
+			}
+
+			firstStarted, firstRelease := make(chan struct{}), make(chan struct{})
+			firstDone := make(chan error, 1)
+			go func() {
+				_, err := syncArchive(ctx, first, source, false,
+					func(ctx context.Context, _ string) (messages.ArchiveData, error) {
+						close(firstStarted)
+						select {
+						case <-firstRelease:
+						case <-ctx.Done():
+							return messages.ArchiveData{}, ctx.Err()
+						}
+						data := fixtureArchiveData()
+						data.SourcePath = source
+						return data, nil
+					})
+				firstDone <- err
+			}()
+			select {
+			case <-firstStarted:
+			case err := <-firstDone:
+				t.Fatalf("first sync did not reach extraction: %v", err)
+			case <-ctx.Done():
+				t.Fatalf("waiting for first extraction: %v", ctx.Err())
+			}
+			wait, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+			defer stop()
+			_, err := syncArchive(wait, second, source, false, func(context.Context, string) (messages.ArchiveData, error) {
+				t.Error("second extraction ran before first import")
+				return messages.ArchiveData{}, nil
+			})
+			close(firstRelease)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("second sync = %v", err)
+			}
+			select {
+			case err := <-firstDone:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatalf("waiting for first import: %v", ctx.Err())
+			}
+			if _, err := os.Stat(path + " .sync.lock"); !os.IsNotExist(err) {
+				t.Fatalf("created separate whitespace lock: %v", err)
+			}
+			if kind == "dangling symlink" {
+				if _, err := os.Stat(first + ".sync.lock"); !os.IsNotExist(err) {
+					t.Fatalf("created separate symlink lock: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestSyncReleasesLockAfterExtractionError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	path := filepath.Join(t.TempDir(), "archive.db")
 	source := filepath.Join(t.TempDir(), "source.db")
-	firstStarted, firstRelease := make(chan struct{}), make(chan struct{})
-	firstDone := make(chan error, 1)
-	go func() {
-		_, err := syncArchive(ctx, path, source, false,
-			func(ctx context.Context, _ string) (messages.ArchiveData, error) {
-				close(firstStarted)
-				select {
-				case <-firstRelease:
-				case <-ctx.Done():
-					return messages.ArchiveData{}, ctx.Err()
-				}
-				data := fixtureArchiveData()
-				data.SourcePath = source
-				return data, nil
-			})
-		firstDone <- err
-	}()
-	select {
-	case <-firstStarted:
-	case err := <-firstDone:
-		t.Fatalf("first sync did not reach extraction: %v", err)
-	case <-ctx.Done():
-		t.Fatalf("waiting for first extraction: %v", ctx.Err())
-	}
-	wait, stop := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer stop()
-	_, err := syncArchive(wait, path, source, false, func(context.Context, string) (messages.ArchiveData, error) {
-		t.Error("second extraction ran before first import")
-		return messages.ArchiveData{}, nil
+	want := errors.New("synthetic extraction failure")
+	_, err := syncArchive(ctx, path, source, false, func(context.Context, string) (messages.ArchiveData, error) {
+		return messages.ArchiveData{}, want
 	})
-	close(firstRelease)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("second sync = %v", err)
-	}
-	select {
-	case err := <-firstDone:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-ctx.Done():
-		t.Fatalf("waiting for first import: %v", ctx.Err())
-	}
-	_, err = syncArchive(ctx, path, source, false, func(context.Context, string) (messages.ArchiveData, error) {
-		return messages.ArchiveData{}, errors.New("synthetic extraction failure")
-	})
-	if err == nil {
-		t.Fatal("extraction error lost")
+	if !errors.Is(err, want) {
+		t.Fatalf("extraction error = %v", err)
 	}
 	unlock, err := lockSync(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	unlock()
-}
-
-func TestSyncSerializesDanglingArchiveSymlink(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	root := t.TempDir()
-	target, alias := filepath.Join(root, "archive.db"), filepath.Join(root, "alias.db")
-	if err := os.Symlink(filepath.Base(target), alias); err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(root, "synthetic-source.db")
-	started, release := make(chan struct{}), make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		_, err := syncArchive(ctx, alias, source, false,
-			func(ctx context.Context, _ string) (messages.ArchiveData, error) {
-				close(started)
-				select {
-				case <-release:
-				case <-ctx.Done():
-					return messages.ArchiveData{}, ctx.Err()
-				}
-				return fixtureArchiveData(), nil
-			})
-		done <- err
-	}()
-	select {
-	case <-started:
-	case err := <-done:
-		t.Fatalf("first sync did not reach extraction: %v", err)
-	case <-ctx.Done():
-		t.Fatalf("waiting for first extraction: %v", ctx.Err())
-	}
-	wait, stop := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer stop()
-	_, err := syncArchive(wait, target, source, false, func(context.Context, string) (messages.ArchiveData, error) {
-		t.Error("target-name extraction bypassed dangling-symlink lock")
-		return messages.ArchiveData{}, errors.New("unexpected extraction")
-	})
-	close(release)
-	select {
-	case firstErr := <-done:
-		if !errors.Is(err, context.DeadlineExceeded) || firstErr != nil {
-			t.Fatalf("second=%v first=%v", err, firstErr)
-		}
-	case <-ctx.Done():
-		t.Fatalf("waiting for first import: %v", ctx.Err())
-	}
-}
-
-func TestSyncWhitespaceSpellingsShareHeldLock(t *testing.T) {
-	for _, firstSuffix := range []string{"", " "} {
-		t.Run("first="+firstSuffix, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "archive.db")
-			source := filepath.Join(t.TempDir(), "source.db")
-			first, second := path+firstSuffix, path
-			if firstSuffix == "" {
-				second += " "
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			started, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-			go func() {
-				_, err := syncArchive(ctx, first, source, false, func(context.Context, string) (messages.ArchiveData, error) {
-					close(started)
-					select {
-					case <-release:
-						return messages.ArchiveData{SourcePath: source}, nil
-					case <-ctx.Done():
-						return messages.ArchiveData{}, ctx.Err()
-					}
-				})
-				done <- err
-			}()
-			select {
-			case <-started:
-			case err := <-done:
-				t.Fatalf("first sync did not acquire lock: %v", err)
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			wait, stop := context.WithTimeout(ctx, 100*time.Millisecond)
-			defer stop()
-			_, err := syncArchive(wait, second, source, false, func(context.Context, string) (messages.ArchiveData, error) {
-				t.Error("whitespace spelling bypassed held sync lock")
-				return messages.ArchiveData{}, errors.New("unexpected extraction")
-			})
-			close(release)
-			firstErr := <-done
-			if !errors.Is(err, context.DeadlineExceeded) || firstErr != nil {
-				t.Fatalf("second=%v first=%v", err, firstErr)
-			}
-			if _, err := os.Stat(path + " .sync.lock"); !os.IsNotExist(err) {
-				t.Fatalf("created separate whitespace lock: %v", err)
-			}
-		})
-	}
 }

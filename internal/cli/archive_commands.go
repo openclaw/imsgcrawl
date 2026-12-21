@@ -2,9 +2,7 @@ package cli
 
 import (
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/openclaw/crawlkit/control"
@@ -25,11 +23,7 @@ type statusOutput struct {
 }
 
 func (r *runtime) runSync(args []string) error {
-	if hasHelpFlag(args) {
-		return printCommandUsage(r.stdout, []string{"sync"})
-	}
-	fs := flag.NewFlagSet("imsgcrawl sync", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := newFlagSet("imsgcrawl sync")
 	restore := fs.Bool("restore", false, "")
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
@@ -45,11 +39,7 @@ func (r *runtime) runSync(args []string) error {
 }
 
 func (r *runtime) runStatus(args []string) error {
-	if hasHelpFlag(args) {
-		return printCommandUsage(r.stdout, []string{"status"})
-	}
-	fs := flag.NewFlagSet("imsgcrawl status", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := newFlagSet("imsgcrawl status")
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
 	}
@@ -59,14 +49,9 @@ func (r *runtime) runStatus(args []string) error {
 	out := statusOutput{
 		SchemaVersion: control.SchemaVersion,
 		AppID:         "imsgcrawl",
-		State:         "ok",
-		Summary:       "Messages source is readable.",
 	}
-	archiveProblem := false
 	source, err := messages.Status(r.ctx, r.dbPath)
 	if err != nil {
-		out.State = "source_error"
-		out.Summary = "Messages source could not be read."
 		out.Errors = append(out.Errors, err.Error())
 	} else {
 		out.Source = &source
@@ -76,60 +61,63 @@ func (r *runtime) runStatus(args []string) error {
 			control.NewCount("source_messages", "Source messages", source.Messages),
 		)
 	}
-	if archive.Exists(r.archivePath) {
-		st, err := archive.OpenExisting(r.ctx, r.archivePath)
-		if err != nil {
-			archiveProblem = true
-			out.Warnings = append(out.Warnings, "archive unreadable: "+err.Error())
-		} else {
-			defer func() { _ = st.Close() }()
-			archiveStatus, err := st.Status(r.ctx)
-			if err != nil {
-				archiveProblem = true
-				out.Warnings = append(out.Warnings, "archive status failed: "+err.Error())
-			} else {
-				out.Archive = &archiveStatus
-				out.Counts = append(out.Counts,
-					control.NewCount("archive_handles", "Archive handles", archiveStatus.Handles),
-					control.NewCount("archive_chats", "Archive chats", archiveStatus.Chats),
-					control.NewCount("archive_chat_messages", "Archive chat messages", archiveStatus.ChatMessages),
-					control.NewCount("archive_messages", "Archive messages", archiveStatus.Messages),
-				)
-			}
-		}
-	} else {
+	out.Archive, err = r.archiveStatus()
+	switch {
+	case err != nil:
+		out.Warnings = append(out.Warnings, err.Error())
+	case out.Archive == nil:
 		out.Warnings = append(out.Warnings, "archive has not been synced")
+	default:
+		out.Counts = append(out.Counts,
+			control.NewCount("archive_handles", "Archive handles", out.Archive.Handles),
+			control.NewCount("archive_chats", "Archive chats", out.Archive.Chats),
+			control.NewCount("archive_chat_messages", "Archive chat messages", out.Archive.ChatMessages),
+			control.NewCount("archive_messages", "Archive messages", out.Archive.Messages),
+		)
 	}
-	setStatusState(&out, archiveProblem)
+	setStatusState(&out, err != nil)
 	return r.print(out)
+}
+
+func (r *runtime) archiveStatus() (*archive.Status, error) {
+	if !archive.Exists(r.archivePath) {
+		return nil, nil
+	}
+	st, err := archive.OpenExisting(r.ctx, r.archivePath)
+	if err != nil {
+		return nil, fmt.Errorf("archive unreadable: %w", err)
+	}
+	defer st.Close()
+	report, err := st.Status(r.ctx)
+	if err != nil {
+		return nil, fmt.Errorf("archive status failed: %w", err)
+	}
+	return &report, nil
 }
 
 func setStatusState(out *statusOutput, archiveProblem bool) {
 	switch {
-	case archiveProblem && out.Source != nil:
-		out.State = "archive_error"
-		out.Summary = "Messages source is readable, but archive could not be read."
-	case archiveProblem && out.Source == nil:
-		out.State = "error"
-		out.Summary = "Messages source and archive are unavailable."
-	case out.Source != nil && out.Archive != nil:
-		out.Summary = "Messages source and archive are readable."
-	case out.Source == nil && out.Archive != nil:
-		out.State = "source_error"
-		out.Summary = "Archive is readable, but Messages source could not be read."
 	case out.Source == nil && out.Archive == nil:
 		out.State = "error"
 		out.Summary = "Messages source and archive are unavailable."
+	case out.Source == nil:
+		out.State = "source_error"
+		out.Summary = "Archive is readable, but Messages source could not be read."
+	case archiveProblem:
+		out.State = "archive_error"
+		out.Summary = "Messages source is readable, but archive could not be read."
+	case out.Archive != nil:
+		out.State = "ok"
+		out.Summary = "Messages source and archive are readable."
+	default:
+		out.State = "ok"
+		out.Summary = "Messages source is readable."
 	}
 }
 
 func (r *runtime) runChats(args []string) error {
-	if hasHelpFlag(args) {
-		return printCommandUsage(r.stdout, []string{"chats"})
-	}
-	fs := flag.NewFlagSet("imsgcrawl chats", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	limit := fs.Int("limit", defaultChatLimit, "")
+	fs := newFlagSet("imsgcrawl chats")
+	limitFlag := fs.Int("limit", defaultChatLimit, "")
 	all := fs.Bool("all", false, "")
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
@@ -137,13 +125,12 @@ func (r *runtime) runChats(args []string) error {
 	if fs.NArg() != 0 {
 		return usageErr(errors.New("chats takes flags only"))
 	}
-	resolvedLimit, err := resolveListLimit(fs, "chats", *limit, *all)
+	limit, err := resolveListLimit(fs, "chats", *limitFlag, *all)
 	if err != nil {
 		return err
 	}
-	*limit = resolvedLimit
 	return r.withArchive(func(st *archive.Store) error {
-		chats, err := st.Chats(r.ctx, *limit)
+		chats, err := st.Chats(r.ctx, limit)
 		if err != nil {
 			return err
 		}
@@ -152,20 +139,16 @@ func (r *runtime) runChats(args []string) error {
 			return err
 		}
 		return r.print(chatListOutput{
-			listHeader: newListHeader("chats", len(chats), total, *limit),
+			listHeader: newListHeader("chats", len(chats), total, limit),
 			Items:      chats,
 		})
 	})
 }
 
 func (r *runtime) runMessages(args []string) error {
-	if hasHelpFlag(args) {
-		return printCommandUsage(r.stdout, []string{"messages"})
-	}
-	fs := flag.NewFlagSet("imsgcrawl messages", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := newFlagSet("imsgcrawl messages")
 	chatID := fs.String("chat", "", "")
-	limit := fs.Int("limit", defaultMessageLimit, "")
+	limitFlag := fs.Int("limit", defaultMessageLimit, "")
 	all := fs.Bool("all", false, "")
 	asc := fs.Bool("asc", false, "")
 	if err := fs.Parse(args); err != nil {
@@ -177,13 +160,12 @@ func (r *runtime) runMessages(args []string) error {
 	if strings.TrimSpace(*chatID) == "" {
 		return usageErr(errors.New("messages requires --chat"))
 	}
-	resolvedLimit, err := resolveListLimit(fs, "messages", *limit, *all)
+	limit, err := resolveListLimit(fs, "messages", *limitFlag, *all)
 	if err != nil {
 		return err
 	}
-	*limit = resolvedLimit
 	return r.withArchive(func(st *archive.Store) error {
-		rows, err := st.Messages(r.ctx, *chatID, *limit, *asc)
+		rows, err := st.Messages(r.ctx, *chatID, limit, *asc)
 		if err != nil {
 			return err
 		}
@@ -200,7 +182,7 @@ func (r *runtime) runMessages(args []string) error {
 			order = "oldest-first"
 		}
 		return r.print(messageListOutput{
-			listHeader: newListHeader("messages", len(rows), total, *limit),
+			listHeader: newListHeader("messages", len(rows), total, limit),
 			ChatID:     *chatID,
 			Chat:       &chat,
 			Order:      order,
@@ -210,12 +192,8 @@ func (r *runtime) runMessages(args []string) error {
 }
 
 func (r *runtime) runSearch(args []string) error {
-	if hasHelpFlag(args) {
-		return printCommandUsage(r.stdout, []string{"search"})
-	}
-	fs := flag.NewFlagSet("imsgcrawl search", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	limit := fs.Int("limit", defaultSearchLimit, "")
+	fs := newFlagSet("imsgcrawl search")
+	limitFlag := fs.Int("limit", defaultSearchLimit, "")
 	all := fs.Bool("all", false, "")
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
@@ -224,13 +202,12 @@ func (r *runtime) runSearch(args []string) error {
 	if query == "" {
 		return usageErr(errors.New("search query is required"))
 	}
-	resolvedLimit, err := resolveListLimit(fs, "search", *limit, *all)
+	limit, err := resolveListLimit(fs, "search", *limitFlag, *all)
 	if err != nil {
 		return err
 	}
-	*limit = resolvedLimit
 	return r.withArchive(func(st *archive.Store) error {
-		results, err := st.Search(r.ctx, query, *limit)
+		results, err := st.Search(r.ctx, query, limit)
 		if err != nil {
 			return err
 		}
@@ -239,7 +216,7 @@ func (r *runtime) runSearch(args []string) error {
 			return err
 		}
 		return r.print(searchListOutput{
-			listHeader: newListHeader("search", len(results), total, *limit),
+			listHeader: newListHeader("search", len(results), total, limit),
 			Query:      query,
 			Items:      results,
 		})

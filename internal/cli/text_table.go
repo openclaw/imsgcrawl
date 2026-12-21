@@ -25,17 +25,13 @@ type textColumn struct {
 
 func textOutputWidth(w io.Writer) int {
 	if width := terminalOutputWidth(w); width > 0 {
-		return normalizeTextTableWidth(width)
+		return max(width, minTextTableWidth)
 	}
-	raw := strings.TrimSpace(os.Getenv("COLUMNS"))
-	if raw == "" {
-		return defaultTextTableWidth
-	}
-	width, err := strconv.Atoi(raw)
+	width, err := strconv.Atoi(strings.TrimSpace(os.Getenv("COLUMNS")))
 	if err != nil {
 		return defaultTextTableWidth
 	}
-	return normalizeTextTableWidth(width)
+	return max(width, minTextTableWidth)
 }
 
 func terminalOutputWidth(w io.Writer) int {
@@ -48,13 +44,6 @@ func terminalOutputWidth(w io.Writer) int {
 		return 0
 	}
 	return int(size.Col)
-}
-
-func normalizeTextTableWidth(width int) int {
-	if width < minTextTableWidth {
-		return minTextTableWidth
-	}
-	return width
 }
 
 func renderTextTable(w io.Writer, columns []textColumn, rows [][]string) error {
@@ -237,9 +226,5 @@ func textColumnWidth(totalWidth int, fixedColumns ...int) int {
 		fixed += width
 	}
 	gaps := len(fixedColumns) * len(textTableGap)
-	width := totalWidth - fixed - gaps
-	if width < 16 {
-		return 16
-	}
-	return width
+	return max(16, totalWidth-fixed-gaps)
 }

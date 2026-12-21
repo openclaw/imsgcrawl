@@ -19,4 +19,3 @@ where cm.chat_rowid = ?1
   and cm.deleted_at is null
   and m.deleted_at is null
 order by m.date {{ORDER}}, m.source_rowid {{ORDER}}
-{{LIMIT}}

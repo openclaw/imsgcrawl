@@ -45,7 +45,7 @@ func (s *Store) CountChats(ctx context.Context) (int64, error) {
 }
 
 func (s *Store) Messages(ctx context.Context, chatID string, limit int, asc bool) ([]MessageRow, error) {
-	id, err := parseID(chatID, "chat")
+	id, err := parseChatID(chatID)
 	if err != nil {
 		return nil, err
 	}
@@ -53,13 +53,8 @@ func (s *Store) Messages(ctx context.Context, chatID string, limit int, asc bool
 	if asc {
 		order = "asc"
 	}
-	limitClause := ""
-	args := []any{id}
-	if limit > 0 {
-		limitClause = "limit ?"
-		args = append(args, limit)
-	}
-	rows, err := s.store.DB().QueryContext(ctx, messagesQuery(order, limitClause), args...)
+	query := strings.ReplaceAll(messagesListSQL, "{{ORDER}}", order)
+	rows, err := s.queryList(ctx, query, limit, id)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +63,7 @@ func (s *Store) Messages(ctx context.Context, chatID string, limit int, asc bool
 }
 
 func (s *Store) CountMessages(ctx context.Context, chatID string) (int64, error) {
-	id, err := parseID(chatID, "chat")
+	id, err := parseChatID(chatID)
 	if err != nil {
 		return 0, err
 	}
@@ -82,38 +77,29 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchRe
 	if query == "" {
 		return nil, errors.New("search query is required")
 	}
-	limitClause := ""
-	args := []any{ftsQuery(query)}
-	if limit > 0 {
-		limitClause = "limit ?"
-		args = append(args, limit)
-	}
-	rows, err := s.store.DB().QueryContext(ctx, searchQuery(limitClause), args...)
+	rows, err := s.queryList(ctx, searchListSQL, limit, ftsQuery(query))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	out := []SearchResult{}
 	for rows.Next() {
-		var messageID, chatIDValue, handleID int64
-		var participantCount int64
+		var chatIDValue, handleID int64
 		var fromMe, hasAttachments int
-		var senderHandle, chatDisplayName string
+		var chatDisplayName string
 		var result SearchResult
-		if err := rows.Scan(&messageID, &result.GUID, &chatIDValue, &result.ChatTitle, &result.ChatKind, &result.ChatParticipantCount, &handleID, &senderHandle, &result.Date, &result.Service, &fromMe, &hasAttachments, &result.Text, &chatDisplayName, &participantCount, &result.Snippet); err != nil {
+		if err := rows.Scan(&result.MessageID, &result.GUID, &chatIDValue, &result.ChatTitle, &result.ChatKind, &result.ChatParticipantCount, &handleID, &result.SenderHandle, &result.Date, &result.Service, &fromMe, &hasAttachments, &result.Text, &chatDisplayName, &result.Snippet); err != nil {
 			return nil, err
 		}
-		result.MessageID = strconv.FormatInt(messageID, 10)
 		if chatIDValue != 0 {
 			result.ChatID = strconv.FormatInt(chatIDValue, 10)
 		}
 		if handleID != 0 {
 			result.HandleID = strconv.FormatInt(handleID, 10)
 		}
-		result.SenderHandle = senderHandle
 		result.FromMe = fromMe != 0
 		result.HasAttachments = hasAttachments != 0
-		result.SenderLabel = senderLabel(result.FromMe, senderHandle, chatDisplayName, participantCount)
+		result.SenderLabel = senderLabel(result.FromMe, result.SenderHandle, chatDisplayName, result.ChatParticipantCount)
 		out = append(out, result)
 	}
 	if err := rows.Err(); err != nil {
@@ -146,15 +132,13 @@ func scanMessages(rows *sql.Rows) ([]MessageRow, error) {
 	out := []MessageRow{}
 	for rows.Next() {
 		var row MessageRow
-		var messageID, chatID, handleID int64
+		var handleID int64
 		var participantCount int64
 		var fromMe, hasAttachments int
 		var chatDisplayName string
-		if err := rows.Scan(&messageID, &row.GUID, &chatID, &handleID, &row.SenderHandle, &row.Date, &row.Service, &fromMe, &row.Text, &hasAttachments, &chatDisplayName, &participantCount); err != nil {
+		if err := rows.Scan(&row.MessageID, &row.GUID, &row.ChatID, &handleID, &row.SenderHandle, &row.Date, &row.Service, &fromMe, &row.Text, &hasAttachments, &chatDisplayName, &participantCount); err != nil {
 			return nil, err
 		}
-		row.MessageID = strconv.FormatInt(messageID, 10)
-		row.ChatID = strconv.FormatInt(chatID, 10)
 		if handleID != 0 {
 			row.HandleID = strconv.FormatInt(handleID, 10)
 		}

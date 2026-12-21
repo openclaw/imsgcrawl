@@ -1,6 +1,5 @@
 select
   h.id,
-  h.service,
   coalesce((
     select nullif(trim(c.display_name), '')
     from chat_handle_join chj
@@ -16,4 +15,4 @@ select
 from handle h
 left join message m on m.handle_id = h.rowid
 where h.id not like '%@%'
-group by h.rowid, h.id, h.service
+group by h.rowid

@@ -16,15 +16,19 @@ type chatJSONItem struct {
 	LatestMessageDate  int64    `json:"latest_message_date"`
 }
 
+type listJSONHeader struct {
+	SchemaVersion string `json:"schema_version"`
+	AppID         string `json:"app_id"`
+	Command       string `json:"command"`
+	Returned      int    `json:"returned"`
+	Total         int64  `json:"total"`
+	Limit         int    `json:"limit"`
+	Complete      bool   `json:"complete"`
+}
+
 type chatListJSON struct {
-	SchemaVersion string         `json:"schema_version"`
-	AppID         string         `json:"app_id"`
-	Command       string         `json:"command"`
-	Returned      int            `json:"returned"`
-	Total         int64          `json:"total"`
-	Limit         int            `json:"limit"`
-	Complete      bool           `json:"complete"`
-	Items         []chatJSONItem `json:"items"`
+	listJSONHeader
+	Items []chatJSONItem `json:"items"`
 }
 
 type messageJSONItem struct {
@@ -40,27 +44,15 @@ type messageJSONItem struct {
 }
 
 type messageListJSON struct {
-	SchemaVersion string            `json:"schema_version"`
-	AppID         string            `json:"app_id"`
-	Command       string            `json:"command"`
-	Returned      int               `json:"returned"`
-	Total         int64             `json:"total"`
-	Limit         int               `json:"limit"`
-	Complete      bool              `json:"complete"`
-	ChatID        string            `json:"chat_id"`
-	Chat          *chatJSONItem     `json:"chat"`
-	Order         string            `json:"order"`
-	Items         []messageJSONItem `json:"items"`
+	listJSONHeader
+	ChatID string            `json:"chat_id"`
+	Chat   *chatJSONItem     `json:"chat"`
+	Order  string            `json:"order"`
+	Items  []messageJSONItem `json:"items"`
 }
 
 type searchListJSON struct {
-	SchemaVersion string                       `json:"schema_version"`
-	AppID         string                       `json:"app_id"`
-	Command       string                       `json:"command"`
-	Returned      int                          `json:"returned"`
-	Total         int64                        `json:"total"`
-	Limit         int                          `json:"limit"`
-	Complete      bool                         `json:"complete"`
-	Query         string                       `json:"query"`
-	Items         []map[string]json.RawMessage `json:"items"`
+	listJSONHeader
+	Query string                       `json:"query"`
+	Items []map[string]json.RawMessage `json:"items"`
 }

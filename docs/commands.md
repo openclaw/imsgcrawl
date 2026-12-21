@@ -140,7 +140,7 @@ Most Recent Name  0015550100
 
 Dates in JSON retain their raw Messages values. Text output displays local time and recognizes both legacy seconds and modern nanoseconds since Apple's 2001 epoch.
 
-Place `--json` anywhere in the command line:
+Place `--json` before the `--` terminator. For example, these commands print JSON.
 
 ```sh
 imsgcrawl --json status
@@ -150,7 +150,7 @@ imsgcrawl --json search --limit 20 "candles budget"
 imsgcrawl --json contacts export
 ```
 
-List and search responses include `returned`, `total`, `limit`, and `complete`. A search response has this shape:
+List and search responses include `returned`, `total`, and `complete`. Bounded results include `limit`. With `--all`, the CLI omits `limit`. Here is a search response.
 
 ```json
 {
@@ -186,7 +186,7 @@ List and search responses include `returned`, `total`, `limit`, and `complete`. 
 
 ## Agent smoke transcript
 
-The smoke script runs the real `imsgcrawl` binary on `PATH`, uses a temporary archive, and captures exact stdout and stderr under `/tmp` by default. Install `jq` before running it.
+The smoke script runs the real `imsgcrawl` binary on `PATH`, uses a temporary archive, and captures exact stdout and stderr under `$TMPDIR` (or `/tmp` when unset). Install `jq` before running it.
 
 ```sh
 go install ./cmd/imsgcrawl
