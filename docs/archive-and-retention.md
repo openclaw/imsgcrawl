@@ -8,7 +8,11 @@ On macOS, snapshots use copy-on-write clones when the source and temporary direc
 
 A normal sync merges the current snapshot into the archive. Rows missing from one snapshot remain in the archive because absence is not a deletion signal.
 
+Messages can delete a handle and recreate the same service and address under a new row ID. A sync moves the archived handle, with its participants and messages, to the new row ID. If several archived handles match, the snapshot still refers to the old row ID, or the archive already uses the new ID (even in a message or participant without a matching handle), the sync fails without changing the archive.
+
 Each archive is bound to one normalized Messages database path. Pointing it at a different source fails instead of combining unrelated message stores. Use `imsgcrawl sync --restore` only when intentionally replacing the archive with the current source snapshot or changing sources.
+
+The archive keeps one current row per message. Historical events retain the handle ID observed at the time. If a message also appears in the new snapshot under the new handle ID, the archive records that distinct payload once. Repeated syncs of the same payload add no events.
 
 ## Deletions
 

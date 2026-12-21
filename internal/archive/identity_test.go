@@ -21,7 +21,34 @@ func TestMergeRejectsSourceIdentityRemapping(t *testing.T) {
 		{name: "message guid moved", mutate: func(data *messages.ArchiveData) { data.Messages[0].SourceRowID = 99 }},
 		{name: "chat rowid reused", mutate: func(data *messages.ArchiveData) { data.Chats[0].GUID = "different-chat" }},
 		{name: "handle rowid reused", mutate: func(data *messages.ArchiveData) { data.Handles[0].ID = "+15559999" }},
-		{name: "handle identity moved", mutate: func(data *messages.ArchiveData) { data.Handles[0].SourceRowID = 99 }},
+		{name: "participant still uses old handle", mutate: func(data *messages.ArchiveData) {
+			data.Handles[0].SourceRowID = 99
+			data.Messages[0].HandleRowID = 99
+		}},
+		{name: "message still uses old handle", mutate: func(data *messages.ArchiveData) {
+			data.Handles[0].SourceRowID = 99
+			data.Participants[0].HandleRowID = 99
+		}},
+		{name: "handle moved to no-sender sentinel", mutate: func(data *messages.ArchiveData) {
+			data.Handles[0].SourceRowID = 0
+			data.Participants[0].HandleRowID = 0
+			data.Messages[0].HandleRowID = 0
+		}},
+		{name: "handle moved to occupied rowid", mutate: func(data *messages.ArchiveData) {
+			data.Handles = []messages.Handle{{SourceRowID: 2, ID: "+15550001", Service: "iMessage"}}
+		}},
+		{name: "handle at old and new rowids", mutate: func(data *messages.ArchiveData) {
+			data.Handles = append(data.Handles, messages.Handle{SourceRowID: 99, ID: "+15550001", Service: "iMessage"})
+		}},
+		{name: "handle moved before another conflict", mutate: func(data *messages.ArchiveData) {
+			data.Handles = []messages.Handle{
+				{SourceRowID: 99, ID: "+15550001", Service: "iMessage"},
+				{SourceRowID: 2, ID: "+15559999", Service: "iMessage"},
+			}
+			data.Participants = data.Participants[1:]
+			data.ChatMessages = data.ChatMessages[1:]
+			data.Messages = data.Messages[1:]
+		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -32,6 +59,106 @@ func TestMergeRejectsSourceIdentityRemapping(t *testing.T) {
 			}
 			incoming := fixtureArchiveData()
 			test.mutate(&incoming)
+			before := archiveContents(t, st)
+			err := st.Import(ctx, incoming, now.Add(time.Minute), false)
+			if err == nil || !strings.Contains(err.Error(), "sync --restore") {
+				t.Fatalf("merge error = %v", err)
+			}
+			assertArchiveUnchanged(t, st, before)
+		})
+	}
+}
+
+func TestMergeFollowsRecreatedHandle(t *testing.T) {
+	ctx := context.Background()
+	st := openTestArchive(t, ctx)
+	defer func() { _ = st.Close() }()
+	now := time.Date(2026, 7, 18, 12, 0, 0, 0, time.UTC)
+	data := fixtureArchiveData()
+	data.Participants = append(data.Participants, messages.Participant{ChatRowID: 2, HandleRowID: 1})
+	if err := st.Import(ctx, data, now, false); err != nil {
+		t.Fatal(err)
+	}
+
+	incoming := fixtureArchiveData()
+	incoming.Handles = []messages.Handle{incoming.Handles[1], {SourceRowID: 99, ID: "+15550001", Service: "iMessage"}}
+	incoming.Chats = incoming.Chats[1:]
+	incoming.Participants = []messages.Participant{{ChatRowID: 2, HandleRowID: 2}, {ChatRowID: 2, HandleRowID: 99}}
+	incoming.ChatMessages = []messages.ChatMessage{{ChatRowID: 2, MessageRowID: 2}, {ChatRowID: 2, MessageRowID: 3}}
+	incoming.Messages = []messages.Message{incoming.Messages[1], {SourceRowID: 3, GUID: "message-three", HandleRowID: 99, Date: 30}}
+	incoming.DeletedMessages = []string{"message-one"}
+	for range 2 {
+		now = now.Add(time.Minute)
+		if err := st.Import(ctx, incoming, now, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	db := st.store.DB()
+	assertCount(t, db, "handles", 2)
+	assertCount(t, db, "chats", 2)
+	assertCount(t, db, "messages", 3)
+	assertCount(t, db, "chat_participants", 3)
+	assertCount(t, db, "message_events", 4)
+	if got := scalar(t, db, `select json_extract(payload_json, '$.handle_rowid') from message_events
+where message_guid = 'message-one' and event_type = 'message'`); got != 1 {
+		t.Fatalf("original event handle = %d", got)
+	}
+	assertTombstone(t, db, "messages", "guid", "message-one", deletionExplicitFeed)
+	for _, table := range []string{"chat_participants", "messages"} {
+		if got := scalar(t, db, "select count(*) from "+table+" where handle_rowid = 1"); got != 0 {
+			t.Fatalf("%s rows on old handle = %d", table, got)
+		}
+		if got := scalar(t, db, "select count(*) from "+table+" where handle_rowid = 99"); got != 2 {
+			t.Fatalf("%s rows on recreated handle = %d", table, got)
+		}
+	}
+}
+
+func TestMergeRecordsEachObservedHandleOnce(t *testing.T) {
+	ctx := context.Background()
+	st := openTestArchive(t, ctx)
+	defer func() { _ = st.Close() }()
+	data := fixtureArchiveData()
+	for i, id := range []int64{1, 99, 99} {
+		data.Handles[0].SourceRowID = id
+		data.Participants[0].HandleRowID = id
+		data.Messages[0].HandleRowID = id
+		if err := st.Import(ctx, data, time.Unix(int64(i), 0), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := st.store.DB()
+	assertCount(t, db, "messages", 2)
+	assertCount(t, db, "message_events", 3)
+	if got := scalar(t, db, `select count(distinct json_extract(payload_json, '$.handle_rowid'))
+from message_events where message_guid = 'message-one'`); got != 2 {
+		t.Fatalf("observed handle IDs = %d", got)
+	}
+}
+
+func TestMergeRejectsAmbiguousRecreatedHandle(t *testing.T) {
+	for name, setup := range map[string]string{
+		"multiple matches": `insert into handles(source_rowid, handle, service)
+select 50, handle, service from handles where source_rowid = 1`,
+		"unresolved sender":      `insert into messages(source_rowid, guid, handle_rowid) values(3, 'unresolved', 99)`,
+		"unresolved participant": `insert into chat_participants(chat_rowid, handle_rowid) values(2, 99)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			st := openTestArchive(t, ctx)
+			defer func() { _ = st.Close() }()
+			now := time.Date(2026, 7, 18, 12, 0, 0, 0, time.UTC)
+			if err := st.Import(ctx, fixtureArchiveData(), now, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.store.DB().Exec(setup); err != nil {
+				t.Fatal(err)
+			}
+			incoming := fixtureArchiveData()
+			incoming.Handles[0].SourceRowID = 99
+			incoming.Participants[0].HandleRowID = 99
+			incoming.Messages[0].HandleRowID = 99
 			before := archiveContents(t, st)
 			err := st.Import(ctx, incoming, now.Add(time.Minute), false)
 			if err == nil || !strings.Contains(err.Error(), "sync --restore") {
