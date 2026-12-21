@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+## 0.3.5 - 2026-12-21
+
+**Highlights:** Sync can continue without a restore when Messages recreates a handle. Group chat lists load faster, and builds include Go 1.27.5 security fixes.
+
+- Keep merging when Messages recreates a handle under a new row ID, moving its archived participants and messages instead of requiring `sync --restore`. Thanks @ahalekelly for the report and fix (#76, #77).
 - Speed up group chat summaries and message lists by counting participants once for each relevant chat.
 - Reject typedstream floating-point markers as message string lengths instead of misreading them as 64-bit integers. Thanks @ReagentX for the report (#73).
-- Keep merging when Messages recreates a handle under a new row ID, moving its archived participants and messages instead of requiring `sync --restore`. Thanks @ahalekelly for the report and fix (#76, #77).
 - Refresh CrawlKit, SQLite, terminal-width and system dependencies, and use the patched Go 1.27.5 toolchain while retaining the Go 1.27.0 source minimum.
 
 ## 0.3.4 - 2026-12-05
