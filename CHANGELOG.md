@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Wait seven days before Dependabot proposes new Go module and GitHub Actions versions.
+
 ## 0.3.5 - 2026-12-21
 
 **Highlights:** Sync can continue without a restore when Messages recreates a handle. Group chat lists load faster, and builds include Go 1.27.5 security fixes.
