@@ -23,7 +23,7 @@ func (s *Store) Import(ctx context.Context, data messages.ArchiveData, syncedAt 
 			if err := validateMergeSource(ctx, tx, data.SourcePath); err != nil {
 				return err
 			}
-			if err := validateMergeIdentities(ctx, tx, data); err != nil {
+			if err := reconcileMergeIdentities(ctx, tx, data); err != nil {
 				return err
 			}
 		}
