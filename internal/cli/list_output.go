@@ -60,11 +60,14 @@ func resolveListLimit(fs *flag.FlagSet, command string, limit int, all bool) (in
 	if limit <= 0 {
 		return 0, usageErr(fmt.Errorf("%s --limit must be positive", command))
 	}
-	if all && flagPassed(fs, "limit") {
-		return 0, usageErr(errors.New("use either --all or --limit"))
+	if !all {
+		return limit, nil
 	}
-	if all {
-		return 0, nil
-	}
-	return limit, nil
+	var conflict error
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "limit" {
+			conflict = usageErr(errors.New("use either --all or --limit"))
+		}
+	})
+	return 0, conflict
 }

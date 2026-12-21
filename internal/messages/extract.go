@@ -74,48 +74,44 @@ type Message struct {
 }
 
 func ExtractArchive(ctx context.Context, path string) (ArchiveData, error) {
-	snap, err := SnapshotPathContext(ctx, path)
+	snap, err := openSnapshot(ctx, path)
 	if err != nil {
 		return ArchiveData{}, err
 	}
-	defer func() { _ = snap.Close() }()
-	st, err := openSnapshot(ctx, snap.Path)
-	if err != nil {
+	defer snap.close()
+	db := snap.store.DB()
+	if err := requireTables(ctx, db, "chat_message_join", "message_attachment_join"); err != nil {
 		return ArchiveData{}, err
 	}
-	defer func() { _ = st.Close() }()
-	if err := requireTables(ctx, st.DB(), "chat_message_join", "message_attachment_join"); err != nil {
-		return ArchiveData{}, err
-	}
-	info, err := os.Stat(snap.SourcePath)
+	info, err := os.Stat(snap.sourcePath)
 	if err != nil {
 		return ArchiveData{}, err
 	}
 	data := ArchiveData{
-		SourcePath:       snap.SourcePath,
+		SourcePath:       snap.sourcePath,
 		SourceBytes:      info.Size(),
 		SourceModifiedAt: info.ModTime().UTC(),
 		ExtractedAt:      time.Now().UTC(),
 	}
-	if data.Handles, err = extractHandles(ctx, st.DB()); err != nil {
+	if data.Handles, err = extractHandles(ctx, db); err != nil {
 		return ArchiveData{}, err
 	}
-	if data.Chats, err = extractChats(ctx, st.DB()); err != nil {
+	if data.Chats, err = extractChats(ctx, db); err != nil {
 		return ArchiveData{}, err
 	}
-	if data.Participants, err = extractParticipants(ctx, st.DB()); err != nil {
+	if data.Participants, err = extractParticipants(ctx, db); err != nil {
 		return ArchiveData{}, err
 	}
-	if data.ChatMessages, err = extractChatMessages(ctx, st.DB()); err != nil {
+	if data.ChatMessages, err = extractChatMessages(ctx, db); err != nil {
 		return ArchiveData{}, err
 	}
-	if data.Messages, err = extractMessages(ctx, st.DB()); err != nil {
+	if data.Messages, err = extractMessages(ctx, db); err != nil {
 		return ArchiveData{}, err
 	}
-	if data.DeletedChats, err = extractDeletedGUIDs(ctx, st.DB(), "sync_deleted_chats"); err != nil {
+	if data.DeletedChats, err = extractDeletedGUIDs(ctx, db, "sync_deleted_chats"); err != nil {
 		return ArchiveData{}, err
 	}
-	if data.DeletedMessages, err = extractDeletedGUIDs(ctx, st.DB(), "sync_deleted_messages"); err != nil {
+	if data.DeletedMessages, err = extractDeletedGUIDs(ctx, db, "sync_deleted_messages"); err != nil {
 		return ArchiveData{}, err
 	}
 	return data, nil

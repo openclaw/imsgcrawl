@@ -6,8 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 
 	"github.com/openclaw/imsgcrawl/internal/archive"
 	"github.com/openclaw/imsgcrawl/internal/messages"
@@ -45,19 +43,7 @@ type runtime struct {
 
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	jsonOut, args := pullJSONFlag(args)
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		printUsage(stdout)
-		return nil
-	}
-	if args[0] == "help" {
-		if len(args) == 1 {
-			printUsage(stdout)
-			return nil
-		}
-		return printCommandUsage(stdout, args[1:])
-	}
-	global := flag.NewFlagSet("imsgcrawl", flag.ContinueOnError)
-	global.SetOutput(io.Discard)
+	global := newFlagSet("imsgcrawl")
 	dbPath := global.String("db", messages.DefaultChatDBPath(), "")
 	archivePath := global.String("archive", archive.DefaultPath(), "")
 	versionFlag := global.Bool("version", false, "")
@@ -68,20 +54,16 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		return usageErr(err)
 	}
-	if *versionFlag {
+	rest := global.Args()
+	if *versionFlag || (len(rest) > 0 && rest[0] == "version") {
 		_, _ = io.WriteString(stdout, version+"\n")
 		return nil
 	}
-	rest := global.Args()
 	if len(rest) == 0 || rest[0] == "help" || rest[0] == "--help" || rest[0] == "-h" {
 		if len(rest) > 1 && rest[0] == "help" {
 			return printCommandUsage(stdout, rest[1:])
 		}
 		printUsage(stdout)
-		return nil
-	}
-	if rest[0] == "version" {
-		_, _ = io.WriteString(stdout, version+"\n")
 		return nil
 	}
 	r := &runtime{ctx: ctx, stdout: stdout, json: jsonOut, dbPath: *dbPath, archivePath: *archivePath}
@@ -105,14 +87,10 @@ func pullJSONFlag(args []string) (bool, []string) {
 	return jsonOut, out
 }
 
-func flagPassed(fs *flag.FlagSet, name string) bool {
-	passed := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == name {
-			passed = true
-		}
-	})
-	return passed
+func newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
 }
 
 func hasHelpFlag(args []string) bool {
@@ -128,30 +106,32 @@ func hasHelpFlag(args []string) bool {
 }
 
 func (r *runtime) dispatch(args []string) error {
+	var run func([]string) error
 	switch args[0] {
 	case "metadata":
-		return r.runMetadata(args[1:])
+		run = r.runMetadata
 	case "sync":
-		return r.runSync(args[1:])
+		run = r.runSync
 	case "status":
-		return r.runStatus(args[1:])
+		run = r.runStatus
 	case "chats":
-		return r.runChats(args[1:])
+		run = r.runChats
 	case "messages":
-		return r.runMessages(args[1:])
+		run = r.runMessages
 	case "search":
-		return r.runSearch(args[1:])
+		run = r.runSearch
 	case "contacts":
-		return r.runContacts(args[1:])
+		run = r.runContacts
 	default:
 		return usageErr(fmt.Errorf("unknown command %q", args[0]))
 	}
+	if hasHelpFlag(args[1:]) {
+		return printCommandUsage(r.stdout, args[:1])
+	}
+	return run(args[1:])
 }
 
 func (r *runtime) runMetadata(args []string) error {
-	if hasHelpFlag(args) {
-		return printCommandUsage(r.stdout, []string{"metadata"})
-	}
 	if len(args) != 0 {
 		return usageErr(errors.New("metadata takes no arguments"))
 	}
@@ -160,11 +140,4 @@ func (r *runtime) runMetadata(args []string) error {
 
 func usageErr(err error) error {
 	return &cliError{code: 2, err: err}
-}
-
-func defaultBaseDir() string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, ".imsgcrawl")
-	}
-	return ".imsgcrawl"
 }

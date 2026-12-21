@@ -2,40 +2,48 @@ package messages
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 
+	"github.com/openclaw/crawlkit/store"
 	"github.com/openclaw/imsgcrawl/internal/sqlitesnapshot"
 )
 
-type Snapshot struct {
-	SourcePath string
-	Path       string
-	root       string
+type snapshot struct {
+	sourcePath string
+	store      *store.Store
+	cleanup    func()
 }
 
-func SnapshotPathContext(ctx context.Context, path string) (Snapshot, error) {
+func openSnapshot(ctx context.Context, path string) (*snapshot, error) {
 	if path == "" {
 		path = DefaultChatDBPath()
 	}
 	absPath, err := filepath.Abs(path)
 	if err != nil {
-		return Snapshot{}, err
+		return nil, err
 	}
-	path, err = filepath.EvalSymlinks(absPath)
+	source, err := filepath.EvalSymlinks(absPath)
 	if err != nil {
-		return Snapshot{}, err
+		return nil, err
 	}
-	result, _, err := sqlitesnapshot.Copy(ctx, path)
+	private, cleanup, err := sqlitesnapshot.Copy(ctx, source)
 	if err != nil {
-		return Snapshot{}, err
+		return nil, err
 	}
-	return Snapshot{SourcePath: path, Path: result, root: filepath.Dir(result)}, nil
+	st, err := store.OpenReadOnly(ctx, private)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	snap := &snapshot{source, st, cleanup}
+	if err := requireTables(ctx, st.DB(), "handle", "chat", "chat_handle_join", "message"); err != nil {
+		snap.close()
+		return nil, err
+	}
+	return snap, nil
 }
 
-func (s Snapshot) Close() error {
-	if s.root == "" {
-		return nil
-	}
-	return os.RemoveAll(s.root)
+func (s *snapshot) close() {
+	_ = s.store.Close()
+	s.cleanup()
 }

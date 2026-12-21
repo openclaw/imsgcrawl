@@ -3,7 +3,7 @@ package archive
 import (
 	"context"
 	"database/sql"
-	"fmt"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -19,10 +19,10 @@ func countActive(ctx context.Context, db *sql.DB, table string) (int64, error) {
 	return count, nil
 }
 
-func parseID(value, label string) (int64, error) {
+func parseChatID(value string) (int64, error) {
 	id, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("%s id must be a positive integer", label)
+		return 0, errors.New("chat id must be a positive integer")
 	}
 	return id, nil
 }

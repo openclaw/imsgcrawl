@@ -179,6 +179,7 @@ func readFile(ctx context.Context, path string, expected os.FileInfo, out io.Wri
 	}
 	digest := sha256.New()
 	reader := io.LimitReader(file, expected.Size())
+	writer := io.MultiWriter(out, digest)
 	buffer := make([]byte, 64*1024)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -186,7 +187,7 @@ func readFile(ctx context.Context, path string, expected os.FileInfo, out io.Wri
 		}
 		n, readErr := reader.Read(buffer)
 		if n > 0 {
-			if _, err := io.MultiWriter(out, digest).Write(buffer[:n]); err != nil {
+			if _, err := writer.Write(buffer[:n]); err != nil {
 				return result, err
 			}
 		}

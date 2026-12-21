@@ -15,7 +15,7 @@ func senderName(fromMe bool, label string) string {
 		return "me"
 	}
 	label = strings.TrimSpace(label)
-	if label != "" && label != "them" {
+	if label != "" {
 		return label
 	}
 	return "them"
@@ -37,7 +37,10 @@ func chatTextColumns(width int) []textColumn {
 }
 
 func messageTextColumns(width int) []textColumn {
-	dateWidth, fromWidth, textWidth := messageColumnWidths(width)
+	const dateWidth = 16
+	remaining := max(47, width-dateWidth-2*len(textTableGap))
+	fromWidth := min(remaining*2/5, 30, remaining-30)
+	textWidth := remaining - fromWidth
 	return []textColumn{
 		{header: "date", width: dateWidth},
 		{header: "from", width: fromWidth, wrap: true},
@@ -45,26 +48,12 @@ func messageTextColumns(width int) []textColumn {
 	}
 }
 
-func messageColumnWidths(width int) (dateWidth int, fromWidth int, textWidth int) {
-	dateWidth = 16
-	gaps := 2 * len(textTableGap)
-	remaining := width - dateWidth - gaps
-	if remaining < 47 {
-		remaining = 47
-	}
-	fromWidth = clampWidth(remaining*2/5, 18, 30)
-	textWidth = remaining - fromWidth
-	if textWidth < 30 {
-		needed := 30 - textWidth
-		fromReduction := min(needed, fromWidth-14)
-		fromWidth -= fromReduction
-		textWidth = remaining - fromWidth
-	}
-	return dateWidth, fromWidth, textWidth
-}
-
 func searchTextColumns(width int) []textColumn {
-	dateWidth, fromWidth, conversationWidth, textWidth := searchColumnWidths(width)
+	const dateWidth = 16
+	remaining := max(50, width-dateWidth-3*len(textTableGap))
+	fromWidth := min(remaining/4, 24)
+	conversationWidth := min(max(remaining/3, 18), 52)
+	textWidth := remaining - fromWidth - conversationWidth
 	return []textColumn{
 		{header: "date", width: dateWidth},
 		{header: "from", width: fromWidth, wrap: true},
@@ -73,43 +62,12 @@ func searchTextColumns(width int) []textColumn {
 	}
 }
 
-func searchColumnWidths(width int) (dateWidth int, fromWidth int, conversationWidth int, textWidth int) {
-	dateWidth = 16
-	gaps := 3 * len(textTableGap)
-	remaining := width - dateWidth - gaps
-	if remaining < 50 {
-		remaining = 50
-	}
-	fromWidth = clampWidth(remaining/4, 12, 24)
-	conversationWidth = clampWidth(remaining/3, 18, 52)
-	textWidth = remaining - fromWidth - conversationWidth
-	if textWidth < 20 {
-		needed := 20 - textWidth
-		conversationReduction := min(needed, conversationWidth-18)
-		conversationWidth -= conversationReduction
-		needed -= conversationReduction
-		fromReduction := min(needed, fromWidth-12)
-		fromWidth -= fromReduction
-		textWidth = remaining - fromWidth - conversationWidth
-	}
-	return dateWidth, fromWidth, conversationWidth, textWidth
-}
-
-func clampWidth(value, lower, upper int) int {
-	return min(max(value, lower), upper)
-}
-
 func searchText(item archive.SearchResult) string {
-	if item.Text != "" {
-		return displayMessageText(item.Text, item.HasAttachments)
+	text := item.Text
+	if text == "" {
+		text = item.Snippet
 	}
-	if item.Snippet != "" {
-		return displayMessageText(item.Snippet, item.HasAttachments)
-	}
-	if item.HasAttachments {
-		return "(attachment)"
-	}
-	return ""
+	return displayMessageText(text, item.HasAttachments)
 }
 
 func displayMessageText(text string, hasAttachments bool) string {
