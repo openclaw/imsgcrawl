@@ -122,7 +122,8 @@ func wrapLine(line string, width int) []string {
 		return []string{line}
 	}
 	out := []string{}
-	for runewidth.StringWidth(line) > width {
+	// Stop at the first overflow instead of measuring the entire remaining message per row.
+	for len(runewidth.Truncate(line, width, "")) < len(line) {
 		partEnd, nextStart := splitLineAtWidth(line, width)
 		part := strings.TrimRightFunc(line[:partEnd], unicode.IsSpace)
 		if part == "" {

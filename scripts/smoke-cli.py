@@ -77,7 +77,16 @@ def smoke(binary, directory):
     for query in ("--help", "--json"):
         literal = run("search", "--", query)
         assert literal["query"] == query and literal["returned"] == 1
-    assert "Usage:" in run("--help", machine=False)
+    for command in ("", "metadata", "status", "sync", "chats", "messages", "search",
+                    "contacts", "contacts export", "help", "version"):
+        assert "Usage:" in run(*command.split(), "--help", machine=False)
+    for flag in ("--db", "--archive"):
+        for value in ([], [""], [" \t"]):
+            result = subprocess.run(
+                [str(binary), flag, *value, "sync"], capture_output=True,
+                env={**os.environ, "HOME": str(directory)}, timeout=10,
+            )
+            assert result.returncode == 2 and result.stderr and not result.stdout
     contacts = run("contacts", "export")["contacts"]
     assert len(contacts) == 1
     assert contacts[0]["phone_numbers"] == ["0015550100"]

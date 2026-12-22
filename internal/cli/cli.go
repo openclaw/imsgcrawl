@@ -6,9 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-
-	"github.com/openclaw/imsgcrawl/internal/archive"
-	"github.com/openclaw/imsgcrawl/internal/messages"
+	"strings"
 )
 
 type cliError struct {
@@ -26,8 +24,7 @@ func ExitCode(err error) int {
 	if errors.Is(err, context.Canceled) {
 		return 1
 	}
-	var codeErr *cliError
-	if errors.As(err, &codeErr) {
+	if codeErr, ok := errors.AsType[*cliError](err); ok {
 		return codeErr.code
 	}
 	return 1
@@ -42,10 +39,13 @@ type runtime struct {
 }
 
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	jsonOut, args := pullJSONFlag(args)
+	jsonOut, args, err := pullJSONFlag(args)
+	if err != nil {
+		return usageErr(err)
+	}
 	global := newFlagSet("imsgcrawl")
-	dbPath := global.String("db", messages.DefaultChatDBPath(), "")
-	archivePath := global.String("archive", archive.DefaultPath(), "")
+	dbPath := scopeFlag(global, "db")
+	archivePath := scopeFlag(global, "archive")
 	versionFlag := global.Bool("version", false, "")
 	if err := global.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -55,9 +55,15 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return usageErr(err)
 	}
 	rest := global.Args()
+	if len(rest) > 1 && (rest[0] == "help" || rest[0] == "version") && hasHelpFlag(rest[1:]) {
+		return printCommandUsage(stdout, rest[:1])
+	}
 	if *versionFlag || (len(rest) > 0 && rest[0] == "version") {
 		_, _ = io.WriteString(stdout, version+"\n")
 		return nil
+	}
+	if len(rest) == 0 && (*dbPath != "" || *archivePath != "") {
+		return usageErr(errors.New("expected a command after --db PATH or --archive PATH"))
 	}
 	if len(rest) == 0 || rest[0] == "help" || rest[0] == "--help" || rest[0] == "-h" {
 		if len(rest) > 1 && rest[0] == "help" {
@@ -70,7 +76,19 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	return r.dispatch(rest)
 }
 
-func pullJSONFlag(args []string) (bool, []string) {
+func scopeFlag(fs *flag.FlagSet, name string) *string {
+	var value string
+	fs.Func(name, "", func(arg string) error {
+		if strings.TrimSpace(arg) == "" || (name == "chat" && strings.HasPrefix(arg, "-")) {
+			return fmt.Errorf("--%s requires a non-empty value", name)
+		}
+		value = arg
+		return nil
+	})
+	return &value
+}
+
+func pullJSONFlag(args []string) (bool, []string, error) {
 	out := make([]string, 0, len(args))
 	jsonOut := false
 	for i, arg := range args {
@@ -78,13 +96,22 @@ func pullJSONFlag(args []string) (bool, []string) {
 			out = append(out, args[i:]...)
 			break
 		}
-		if arg == "--json" {
+		switch arg {
+		case "--db", "-db", "--archive", "-archive":
+			if i+1 < len(args) && strings.HasPrefix(args[i+1], "-") {
+				return false, nil, fmt.Errorf("%s requires a path (use %s=PATH for a leading dash)", arg, arg)
+			}
+		case "--chat", "-chat", "--limit", "-limit":
+			if i+1 < len(args) && args[i+1] == "--json" {
+				return false, nil, fmt.Errorf("%s requires a value", arg)
+			}
+		case "--json":
 			jsonOut = true
 			continue
 		}
 		out = append(out, arg)
 	}
-	return jsonOut, out
+	return jsonOut, out, nil
 }
 
 func newFlagSet(name string) *flag.FlagSet {

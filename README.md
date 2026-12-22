@@ -44,6 +44,8 @@ imsgcrawl search "phrase"
 imsgcrawl search -- "--help"
 ```
 
+For custom paths use `imsgcrawl --db "$source" --archive "$archive" sync`. Omit either flag to use its default. Blank values are errors, including during `sync --restore`. Prefix relative paths beginning with a dash with `./`.
+
 Take `CHAT_ID` from the `chats` output. List and search commands are bounded by default; use `--all` only when complete local output is intentional.
 
 ## Commands

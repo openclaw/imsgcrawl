@@ -69,6 +69,17 @@ class SmokeTranscriptTests(unittest.TestCase):
                 self.assertEqual(review.count(header), 1)
                 self.assertEqual(transcript.count(header), 1)
 
+    def test_blank_and_missing_options_fail_before_capture(self):
+        for flag in ("--query", "--search-query", "--max-all-messages", "--preview-bytes", "--out-dir"):
+            for value in ([], [""], [" \t"], ["--inline-raw"]):
+                with self.subTest(flag=flag, value=value):
+                    result = subprocess.run(
+                        ["bash", str(SCRIPT), flag, *value], cwd=self.root, text=True,
+                        capture_output=True, env=self.environment, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(flag, result.stderr)
+
     def test_existing_directory_is_untouched(self):
         output = self.root / "existing"
         output.mkdir()

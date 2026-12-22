@@ -76,3 +76,10 @@ func TestRenderTextTablePreservesWrappedContents(t *testing.T) {
 		})
 	}
 }
+
+func BenchmarkWrapLongMessage(b *testing.B) {
+	body := strings.Repeat("one two ", 32768)
+	for b.Loop() {
+		wrapLine(body, 60)
+	}
+}
