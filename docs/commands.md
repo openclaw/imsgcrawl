@@ -11,6 +11,8 @@
 | `--archive PATH` | Use an archive other than `~/.imsgcrawl/archive.db` |
 | `--version` | Print the binary version |
 
+Omit a path flag to select its default. Explicit paths and chat IDs must be nonblank. Use `./` for filenames beginning with a dash. Missing values are usage errors (exit 2). Transcript options also require nonblank values.
+
 Use `imsgcrawl help COMMAND` or `imsgcrawl COMMAND --help` for command-specific help.
 
 ## Metadata

@@ -40,6 +40,10 @@ Help:
 func printCommandUsage(w io.Writer, args []string) error {
 	topic := strings.Join(args, " ")
 	switch topic {
+	case "help":
+		printUsage(w)
+	case "version":
+		_, _ = fmt.Fprint(w, "Usage:\n  imsgcrawl version\n\nPrint the binary version.\n")
 	case "metadata":
 		_, _ = fmt.Fprint(w, `Usage:
   imsgcrawl [--json] [--db PATH] metadata

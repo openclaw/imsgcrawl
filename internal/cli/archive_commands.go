@@ -147,7 +147,7 @@ func (r *runtime) runChats(args []string) error {
 
 func (r *runtime) runMessages(args []string) error {
 	fs := newFlagSet("imsgcrawl messages")
-	chatID := fs.String("chat", "", "")
+	chatID := scopeFlag(fs, "chat")
 	limitFlag := fs.Int("limit", defaultMessageLimit, "")
 	all := fs.Bool("all", false, "")
 	asc := fs.Bool("asc", false, "")
@@ -157,7 +157,7 @@ func (r *runtime) runMessages(args []string) error {
 	if fs.NArg() != 0 {
 		return usageErr(errors.New("messages takes flags only"))
 	}
-	if strings.TrimSpace(*chatID) == "" {
+	if *chatID == "" {
 		return usageErr(errors.New("messages requires --chat"))
 	}
 	limit, err := resolveListLimit(fs, "messages", *limitFlag, *all)

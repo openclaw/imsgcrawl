@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject blank or missing paths and chat IDs before reading or replacing an archive. Reject blank transcript options and show usage for `help --help` and `version --help`.
+- Wrap long message text without repeatedly measuring the entire remaining message.
+
 - Wait seven days before Dependabot proposes new Go module and GitHub Actions versions.
 
 ## 0.3.5 - 2026-12-21

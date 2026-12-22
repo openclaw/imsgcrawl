@@ -24,45 +24,26 @@ USAGE
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --query|--search-query)
-      if [[ $# -lt 2 ]]; then
-        echo "--query requires a value" >&2
+    --query|--search-query|--max-all-messages|--preview-bytes|--out-dir)
+      if [[ $# -lt 2 || ! $2 =~ [^[:space:]] || $2 == --* ]]; then
+        echo "$1 requires a non-empty value" >&2
         exit 2
       fi
-      search_query=$2
+      case "$1" in
+        --query|--search-query) search_query=$2 ;;
+        --max-all-messages) max_all_messages=$2 ;;
+        --preview-bytes) preview_bytes=$2 ;;
+        --out-dir) out_dir=$2 ;;
+      esac
       shift 2
       ;;
     --include-search-all)
       include_search_all=1
       shift
       ;;
-    --max-all-messages)
-      if [[ $# -lt 2 ]]; then
-        echo "--max-all-messages requires a value" >&2
-        exit 2
-      fi
-      max_all_messages=$2
-      shift 2
-      ;;
-    --preview-bytes)
-      if [[ $# -lt 2 ]]; then
-        echo "--preview-bytes requires a value" >&2
-        exit 2
-      fi
-      preview_bytes=$2
-      shift 2
-      ;;
     --inline-raw)
       inline_raw=1
       shift
-      ;;
-    --out-dir)
-      if [[ $# -lt 2 ]]; then
-        echo "--out-dir requires a value" >&2
-        exit 2
-      fi
-      out_dir=$2
-      shift 2
       ;;
     --help|-h)
       usage
@@ -300,11 +281,11 @@ else
 fi
 
 if [[ -n "$search_query" ]]; then
-  run_step "search-text-limit-three" imsgcrawl --archive "$archive" search --limit 3 "$search_query"
-  run_step "search-json-limit-three" imsgcrawl --json --archive "$archive" search --limit 3 "$search_query"
+  run_step "search-text-limit-three" imsgcrawl --archive "$archive" search --limit 3 -- "$search_query"
+  run_step "search-json-limit-three" imsgcrawl --json --archive "$archive" search --limit 3 -- "$search_query"
   if [[ "$include_search_all" -eq 1 ]]; then
-    run_step "search-text-all" imsgcrawl --archive "$archive" search --all "$search_query"
-    run_step "search-json-all" imsgcrawl --json --archive "$archive" search --all "$search_query"
+    run_step "search-text-all" imsgcrawl --archive "$archive" search --all -- "$search_query"
+    run_step "search-json-all" imsgcrawl --json --archive "$archive" search --all -- "$search_query"
   else
     append_note "Search --all was skipped. Re-run with --include-search-all if the query is narrow enough for a full raw transcript."
   fi
