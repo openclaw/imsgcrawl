@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Text output: show Unicode line and paragraph separators in names and messages as codes.
+
 ## 0.3.6 - 2026-12-22
 
 **Highlights:** A blank `--archive` path could let `sync --restore` overwrite the default archive. The command now rejects it before opening the archive. Long messages also wrap faster.

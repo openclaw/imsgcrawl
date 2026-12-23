@@ -211,7 +211,7 @@ func normalizeCellText(value string) string {
 func escapeTerminalControls(value string, preserveLayout bool) string {
 	var out strings.Builder
 	for _, r := range value {
-		if unicode.IsControl(r) && !(preserveLayout && (r == '\n' || r == '\t')) {
+		if (unicode.IsControl(r) || r == '\u2028' || r == '\u2029') && !(preserveLayout && (r == '\n' || r == '\t')) {
 			quoted := strconv.QuoteRune(r)
 			out.WriteString(quoted[1 : len(quoted)-1])
 		} else {
