@@ -22,7 +22,7 @@ func TestSourceTextEscapesTerminalControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "Synthetic\x1b[2J Name"
-	body := "orchard \x1b]52;c;c3ludGhldGlj\a \u009b31m café 😀\b\x7f"
+	body := "orchard \x1b]52;c;c3ludGhldGlj\a \u009b31m café 😀\b\x7f\u2028\u2029"
 	if _, err := db.Exec(`update chat set display_name = ?`, name); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestSourceTextEscapesTerminalControls(t *testing.T) {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			out := runOK(t, append([]string{"--db", source, "--archive", archive}, args...)...)
 			for _, r := range out {
-				if unicode.IsControl(r) && r != '\n' && r != '\t' {
+				if (unicode.IsControl(r) || r == '\u2028' || r == '\u2029') && r != '\n' && r != '\t' {
 					t.Fatalf("text output contains active terminal control %U: %q", r, out)
 				}
 			}
