@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/mattn/go-runewidth v0.0.33
-	github.com/openclaw/crawlkit v0.19.1
+	github.com/openclaw/crawlkit v0.20.0
 	golang.org/x/sys v0.51.0
 	howett.net/plist v1.0.1
 	modernc.org/sqlite v1.64.0

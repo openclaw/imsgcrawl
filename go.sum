@@ -15,8 +15,8 @@ github.com/mattn/go-runewidth v0.0.33 h1:BoxdQzNnvDw9D2HeR+cOAY/d+SsyN7kVARRr/D4
 github.com/mattn/go-runewidth v0.0.33/go.mod h1:3qAiGCV4Koz/yuveO58qUefmUTRm8r0IGEXZ9jeHp/8=
 github.com/ncruces/go-strftime v1.2.2 h1:EljmgLkZ6IyiDMzRD5fhgaHsXaZyoa7ZTI06o9RXrLI=
 github.com/ncruces/go-strftime v1.2.2/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
-github.com/openclaw/crawlkit v0.19.1 h1:FMN5czPoBH5zjlbgDPNBUzgl+dgKuDh+2YYDSJwv6Go=
-github.com/openclaw/crawlkit v0.19.1/go.mod h1:03Uxsw5iovr8pqjYwYjU9JHmBaKVyA5djpv1c9UoGW0=
+github.com/openclaw/crawlkit v0.20.0 h1:pzdZT0Knl87vwP06HOvvErnxI0wltsv3B2SbK9LJJs0=
+github.com/openclaw/crawlkit v0.20.0/go.mod h1:BIQqXgnG/I2NGNjwyLLmNmHA6kiRwLAvsMm8rEb8TjQ=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 golang.org/x/mod v0.42.0 h1:ICeL3t2L30ljSPHHxDnR4fqVcBt/zR2zJAb9juavmQg=
