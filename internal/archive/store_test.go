@@ -43,6 +43,11 @@ func TestImportMergeRestoreTombstonesAndRevisions(t *testing.T) {
 	if got := scalar(t, st.store.DB(), `select count(*) from message_events where event_type = 'message_edited'`); got != 1 {
 		t.Fatalf("edited event count = %d", got)
 	}
+	for term, want := range map[string]int64{"original": 0, "edited": 1, "destination": 1} {
+		if got, err := st.CountSearch(ctx, term); err != nil || got != want {
+			t.Fatalf("partial merge search %q = %d, %v; want %d", term, got, err, want)
+		}
+	}
 	if err := st.Import(ctx, partial, now.Add(2*time.Minute), false); err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +101,10 @@ func TestImportMergeRestoreTombstonesAndRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertCount(t, st.store.DB(), "messages", 1)
+	assertCount(t, st.store.DB(), "messages_fts", 1)
+	if rows, err := st.Search(ctx, "edited", 10); err != nil || len(rows) != 1 || rows[0].GUID != "message-one" {
+		t.Fatalf("restored search = %#v, %v", rows, err)
+	}
 	var deletedAt sql.NullString
 	if err := st.store.DB().QueryRowContext(ctx, `select deleted_at from messages where guid = 'message-one'`).Scan(&deletedAt); err != nil {
 		t.Fatal(err)
@@ -116,6 +125,7 @@ func TestImportMergeRestoreTombstonesAndRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertTombstone(t, st.store.DB(), "messages", "guid", "message-one", deletionSourceUnsent)
+	assertCount(t, st.store.DB(), "messages_fts", 0)
 	if got := scalar(t, st.store.DB(), `select count(*) from message_events where event_type = 'message_unsent'`); got != 1 {
 		t.Fatalf("unsent event count = %d", got)
 	}
