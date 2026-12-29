@@ -83,11 +83,19 @@ func (s *Store) Import(ctx context.Context, data messages.ArchiveData, syncedAt 
 		if err := reconcileSubordinateTombstones(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "delete from messages_fts"); err != nil {
+		if _, err := tx.ExecContext(ctx, `delete from messages_fts
+where not exists (
+  select 1 from messages m
+  where m.source_rowid = messages_fts.rowid and m.source_rowid = messages_fts.source_rowid
+    and m.deleted_at is null and coalesce(m.text, '') = messages_fts.text
+)`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `insert into messages_fts(source_rowid, text)
-select source_rowid, coalesce(text, '') from messages where deleted_at is null`); err != nil {
+		if _, err := tx.ExecContext(ctx, `insert into messages_fts(rowid, source_rowid, text)
+select m.source_rowid, m.source_rowid, coalesce(m.text, '') from messages m
+where m.deleted_at is null and not exists (
+  select 1 from messages_fts f where f.rowid = m.source_rowid
+)`); err != nil {
 			return err
 		}
 		return replaceSyncState(ctx, tx, data, syncedAt)

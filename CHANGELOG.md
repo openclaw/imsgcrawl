@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Text output: show Unicode line and paragraph separators in names and messages as codes.
+- Reduce disk writes during sync by keeping unchanged search entries. The first sync aligns older index entries with their message IDs.
 
 ## 0.3.6 - 2026-12-22
 
